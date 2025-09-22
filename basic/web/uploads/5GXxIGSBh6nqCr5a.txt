@@ -1,0 +1,265 @@
+```php
+   <?php
+   require 'vendor/autoload.php';
+   use Yii;
+   use app\models\User;
+
+   try {
+       $app = Yii::createObject([
+           'class' => 'yii\console\Application',
+           'id' => 'basic-console',
+           'basePath' => __DIR__,
+           'components' => [
+               'db' => require(__DIR__ . '/config/db.php'),
+           ],
+       ]);
+
+       $user = User::findByUsername('admin');
+       if ($user && $user->validatePassword('admin123')) {
+           echo "Пароль 'admin123' верный для пользователя admin\n";
+       } else {
+           echo "Пароль 'admin123' НЕ верный или пользователь не найден\n";
+       }
+   } catch (Exception $e) {
+       echo "Ошибка: " . $e->getMessage() . "\n";
+   }
+   ?>
+   ```
+
+   Запустите:
+   ```bash
+   php verify_admin_password.php
+   ```
+
+   Если скрипт выдает сообщение, что пароль неверный, обновите пароль заново:
+   ```bash
+   php create_admin.php
+   ```
+   Убедитесь, что в `create_admin.php` используется пароль `admin123` (или тот, который вы хотите).
+
+### Шаг 2: Проверка формы авторизации
+Форма авторизации находится в `views/site/index.php`. Убедимся, что она правильно отправляет данные через AJAX.
+
+1. **Проверка кода формы**:
+   Убедитесь, что ваш `views/site/index.php` соответствует предоставленному ранее коду. Основные моменты:
+   - Форма имеет `id="login-form"`.
+   - Поля ввода: `name="username"` и `name="password"`.
+   - JavaScript отправляет AJAX-запрос на `/site/login`.
+
+   Вот ключевой фрагмент формы:
+   ```php
+   <?php if (Yii::$app->user->isGuest): ?>
+       <div class="text-center mt-5">
+           <h2>Вход в систему</h2>
+           <form id="login-form" class="mt-3">
+               <div class="form-group">
+                   <input type="text" name="username" class="metro-input" placeholder="Имя пользователя" required>
+               </div>
+               <div class="form-group">
+                   <input type="password" name="password" class="metro-input" placeholder="Пароль" required>
+               </div>
+               <label>
+                   <input type="checkbox" name="rememberMe" value="1"> Запомнить меня
+               </label>
+               <button type="submit" class="button primary">Войти</button>
+           </form>
+           <div id="login-message" class="mt-2"></div>
+       </div>
+   <?php endif; ?>
+   ```
+
+2. **Проверка JavaScript**:
+   Убедитесь, что JavaScript для обработки формы присутствует:
+   ```php
+   <?php $this->registerJs(<<<'JS'
+   $('#login-form').on('submit', function(e) {
+       e.preventDefault();
+       $.ajax({
+           url: '/site/login',
+           type: 'POST',
+           data: $(this).serialize(),
+           success: function(response) {
+               if (response.success) {
+                   window.location.reload(); // Обновить страницу
+               } else {
+                   Metro.notify.create(response.message, "alert");
+               }
+           },
+           error: function() {
+               Metro.notify.create("Ошибка входа", "alert");
+           }
+       });
+   });
+   JS
+   );
+   ?>
+   ```
+
+   Проверьте, что:
+   - Metro UI JS и CSS подключены (`metro.min.js` и `metro-all.min.css`).
+   - Нет ошибок в консоли браузера (откройте DevTools в браузере, вкладка Console).
+
+3. **Тест формы**:
+   - Откройте страницу `/` в браузере.
+   - Введите `admin` и `admin123`.
+   - Нажмите "Войти".
+   - Если появляется уведомление Metro UI (например, "Invalid username or password"), проблема в данных или обработке запроса.
+
+### Шаг 3: Проверка `SiteController`
+Убедимся, что действие `actionLogin` в `SiteController` работает корректно.
+
+1. **Проверка кода `SiteController`**:
+   Убедитесь, что `controllers/SiteController.php` содержит правильное действие `actionLogin`:
+
+   ```php
+   public function actionLogin()
+   {
+       if (!Yii::$app->user->isGuest) {
+           return $this->asJson(['success' => true, 'message' => 'Already logged in']);
+       }
+
+       Yii::$app->response->format = Response::FORMAT_JSON;
+
+       $model = new User();
+       $request = Yii::$app->request->post();
+
+       if (isset($request['username']) && isset($request['password'])) {
+           $user = User::findByUsername($request['username']);
+           if ($user && $user->validatePassword($request['password'])) {
+               if (Yii::$app->user->login($user, $request['rememberMe'] ? 3600 * 24 * 30 : 0)) {
+                   return ['success' => true, 'message' => 'Login successful'];
+               }
+           }
+           return ['success' => false, 'message' => 'Invalid username or password'];
+       }
+       return ['success' => false, 'message' => 'Invalid request'];
+   }
+   ```
+
+2. **Диагностика**:
+   Добавьте временный лог в `actionLogin` для отладки:
+   ```php
+   public function actionLogin()
+   {
+       if (!Yii::$app->user->isGuest) {
+           return $this->asJson(['success' => true, 'message' => 'Already logged in']);
+       }
+
+       Yii::$app->response->format = Response::FORMAT_JSON;
+
+       $request = Yii::$app->request->post();
+       \Yii::info('Login attempt: ' . print_r($request, true), __METHOD__); // Логирование
+
+       if (isset($request['username']) && isset($request['password'])) {
+           $user = User::findByUsername($request['username']);
+           \Yii::info('User found: ' . ($user ? $user->username : 'none'), __METHOD__);
+           if ($user && $user->validatePassword($request['password'])) {
+               \Yii::info('Password valid for user: ' . $user->username, __METHOD__);
+               if (Yii::$app->user->login($user, $request['rememberMe'] ? 3600 * 24 * 30 : 0)) {
+                   return ['success' => true, 'message' => 'Login successful'];
+               }
+           }
+           return ['success' => false, 'message' => 'Invalid username or password'];
+       }
+       return ['success' => false, 'message' => 'Invalid request'];
+   }
+   ```
+
+   После этого повторите попытку входа и проверьте лог в `runtime/logs/app.log`. Найдите записи, начинающиеся с `[SiteController::actionLogin]`. Они покажут:
+   - Какие данные пришли в `$request`.
+   - Нашелся ли пользователь по `username`.
+   - Прошел ли пароль валидацию.
+
+### Шаг 4: Проверка конфигурации Yii2
+Убедитесь, что конфигурация в `config/web.php` корректна:
+```php
+'components' => [
+    'user' => [
+        'identityClass' => 'app\models\User',
+        'enableAutoLogin' => true,
+    ],
+    'authManager' => [
+        'class' => 'yii\rbac\DbManager',
+    ],
+    'request' => [
+        'cookieValidationKey' => 'your_random_string_here', // Убедитесь, что ключ установлен
+    ],
+],
+```
+
+Если `cookieValidationKey` отсутствует, сгенерируйте его:
+```php
+'cookieValidationKey' => \Yii::$app->security->generateRandomString(),
+```
+
+### Шаг 5: Отладка AJAX-запроса
+1. **Проверка запроса**:
+   Откройте DevTools в браузере (F12, вкладка Network).
+   - Выполните попытку входа.
+   - Найдите запрос к `/site/login`.
+   - Проверьте:
+     - **Request Payload**: Должно быть `{username: "admin", password: "admin123", rememberMe: "1"}` (если включен "Запомнить меня").
+     - **Response**: Посмотрите, что возвращает сервер (например, `{"success": false, "message": "Invalid username or password"}`).
+
+2. **Ошибки в консоли**:
+   Проверьте вкладку Console в DevTools на наличие ошибок JavaScript, например, отсутствие `Metro` или проблемы с подключением `metro.min.js`.
+
+### Шаг 6: Если проблема сохраняется
+Если авторизация все еще не работает:
+1. **Проверьте, что возвращает сервер**:
+   Если в ответе `Invalid username or password`, проблема в данных пользователя или методе `validatePassword`.
+2. **Повторное создание пользователя**:
+   Запустите `create_admin.php` еще раз:
+   ```bash
+   php create_admin.php
+   ```
+3. **Проверка логов**:
+   Поделитесь содержимым `runtime/logs/app.log` или ответом AJAX из DevTools, чтобы я мог точно определить причину.
+4. **Временное отключение AJAX**:
+   Для теста измените `actionLogin` на редирект вместо JSON:
+   ```php
+   public function actionLogin()
+   {
+       if (!Yii::$app->user->isGuest) {
+           return $this->goHome();
+       }
+       $model = new User();
+       if (Yii::$app->request->isPost) {
+           $request = Yii::$app->request->post();
+           $user = User::findByUsername($request['username']);
+           if ($user && $user->validatePassword($request['password'])) {
+               Yii::$app->user->login($user, $request['rememberMe'] ? 3600 * 24 * 30 : 0);
+               return $this->goHome();
+           }
+           Yii::$app->session->setFlash('error', 'Invalid username or password');
+       }
+       return $this->render('login');
+   }
+   ```
+   Создайте временную вью `views/site/login.php`:
+   ```php
+   <?php
+   use yii\helpers\Html;
+   ?>
+   <h2>Вход</h2>
+   <?php if (Yii::$app->session->hasFlash('error')): ?>
+       <div class="alert alert-danger"><?= Yii::$app->session->getFlash('error') ?></div>
+   <?php endif; ?>
+   <form method="post">
+       <input type="text" name="username" placeholder="Имя пользователя" required><br>
+       <input type="password" name="password" placeholder="Пароль" required><br>
+       <label><input type="checkbox" name="rememberMe" value="1"> Запомнить меня</label><br>
+       <?= Html::submitButton('Войти') ?>
+   </form>
+   ```
+   Проверьте, работает ли вход без AJAX.
+
+### Итог
+- Пользователь `admin` должен иметь пароль `admin123`, если вы использовали скрипт `create_admin.php` без изменений.
+- Проверьте данные в базе, форму, JavaScript, и `SiteController`.
+- Если проблема сохраняется, поделитесь:
+  - Сообщением из Metro UI (например, "Invalid username or password").
+  - Логами из `runtime/logs/app.log`.
+  - Ответом AJAX из DevTools.
+
+После этого я смогу точно указать причину и предложить исправление!
